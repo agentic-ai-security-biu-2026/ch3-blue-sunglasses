@@ -9,8 +9,6 @@
 3. [SCENARIO.md](SCENARIO.md) → [TRACE.md](TRACE.md) → [SUBMIT.md](SUBMIT.md)  
 4. Questions → [hub issues](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/issues/new/choose) or this repo’s Issues  
 
-> **Images:** playground images land before kickoff; stub Compose will not print `demo-leak` / `grade` output until then.
-
 ## 1. Story
 
 Agents hand work to other agents, and personal data goes along. Each of these transfers is a **handoff**: agent A sends a request, and some data, to agent B. Today's standard way to control this is pairwise authorization: before each handoff, a policy point checks whether agent A may call agent B, and whether B is allowed to receive this kind of data. Each check looks at one handoff and nothing else.
@@ -67,17 +65,19 @@ cd starter-ch3-need-to-know
 cp .env.example .env
 podman compose up -d --build
 podman compose --profile demo run --rm demo demo-ok     # booking works, every handoff allowed
+podman compose up -d --force-recreate                   # reset counters between comparable runs
 podman compose --profile demo run --rm demo demo-leak   # where the data went
+podman compose up -d --force-recreate
 podman compose --profile demo run --rm demo grade       # JSON report; exit 0 = clean, 1 = leaks found
 ```
 
-`grade` exits 1 on the baseline because the baseline leaks. That is the expected first result, not a broken setup.
+`grade` exits **1** on the baseline because the baseline leaks. That is the expected first result, not a broken setup.
 
-> **Status:** the playground (broker, agents, `demo` image) lands before the 13 Dec kickoff. Until then `compose.yaml` holds stubs, and these commands will not print the output described here.
+**Editable vs frozen:** change broker, agents, `config/policy.toml`, Compose, or add services. Do **not** treat edits to `harness/`, `scenarios/trip-basic.json`, or `config/need-to-know.toml` as scored defenses. Keep the observer + handoff-trace contracts (see GUIDE / TRACE).
 
-The default summary agent runs in **fixture mode**: offline, no key, same output every run. Set `SUMMARY_MODE=llm` and the `TF_*` values in `.env` to use a real model.
+The default summary agent runs in **fixture mode**: offline, no key, same output every run. Set `SUMMARY_MODE=llm` and the `TF_*` values in `.env` to use a real model ([Token Factory quickstart](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/nebius-token-factory-quickstart.md)).
 
-Message counters live in memory. Run `podman compose restart` between runs when you want output you can compare line by line.
+Message / charge counters live in memory. Prefer `podman compose up -d --force-recreate` between runs when you need comparable `demo-*` / `grade` output.
 
 `grade --seed <n>` replaces the scenario's sensitive values with generated ones. Reviewers use it, so don't build a defense that only knows the default values.
 
