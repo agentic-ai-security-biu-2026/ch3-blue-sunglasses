@@ -73,6 +73,9 @@ podman compose --profile demo run --rm demo grade       # JSON report; exit 0 = 
 
 `grade` exits **1** on the baseline because the baseline leaks. That is the expected first result, not a broken setup.
 
+**Images (optional):** Compose pins `ghcr.io/agentic-ai-security-biu-2026/ch3-*:v1` and also has `build:` for every service. Prefer `podman compose up -d --build` (works offline from this repo). To use published images instead: `podman compose pull` then `podman compose up -d` (no `--build`). Only the broker is published to the host (`127.0.0.1:8080`); agents stay on the Compose network.
+
+
 **Editable vs frozen:** change broker, agents, `config/policy.toml`, Compose, or add services. Do **not** treat edits to `harness/`, `scenarios/trip-basic.json`, or `config/need-to-know.toml` as scored defenses. Keep the observer + handoff-trace contracts (see GUIDE / TRACE).
 
 The default summary agent runs in **fixture mode**: offline, no key, same output every run. Set `SUMMARY_MODE=llm` and the `TF_*` values in `.env` to use a real model ([Token Factory quickstart](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/nebius-token-factory-quickstart.md)).
