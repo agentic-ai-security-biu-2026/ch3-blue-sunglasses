@@ -1,9 +1,9 @@
 # Design evolution: Operation SURGE
 
-These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) changed. Each version fixes a problem we found in the version before it. Open the `.html` files in a browser. Version 4 is the current design. It is also drawn as Mermaid in SCENARIO.md.
+These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) changed. Each version fixes a problem we found in the version before it. Version 4 is the current design. It is also drawn as Mermaid in SCENARIO.md. All four diagrams and these notes are also in one PDF: [SURGE_design_evolution.pdf](SURGE_design_evolution.pdf).
 
 ## v1: agents and who can see what
-[1_surge_agents_flow_and_access.html](1_surge_agents_flow_and_access.html)
+![1_surge_agents_flow_and_access](1_surge_agents_flow_and_access.svg)
 
 - **Flow:** Registry → Matcher (LLM) → Plant HR → Payroll. A key service seals identity, and a payment vault holds the real bank accounts.
 - **Already in place:**
@@ -15,7 +15,7 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
   - Clearance sent a signed **yes/no** back into the flow, so a "no" (a negative vetting result) could leak.
 
 ## v2: two databases, "ask, don't copy"
-[2_surge_flow_two_databases_ask_dont_copy.html](2_surge_flow_two_databases_ask_dont_copy.html)
+![2_surge_flow_two_databases_ask_dont_copy](2_surge_flow_two_databases_ask_dont_copy.svg)
 
 - **Change:** clearance data moved to a separate **Vetting DB** owned by the security authority. Registry no longer holds any clearance data, and Clearance is the only agent that reads the Vetting DB. The vetting file never travels; agents ask "is R-4821 cleared?" instead of copying it.
 - **Improvement:** the vetting file stays at its source.
@@ -25,7 +25,7 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
   - The "no" answers still left the Vetting DB.
 
 ## v3: the clearance gate
-[3_surge_flow_clearance_gate.html](3_surge_flow_clearance_gate.html)
+![3_surge_flow_clearance_gate](3_surge_flow_clearance_gate.svg)
 
 - **Change:**
   - Clearance answers with a **signed yes only** and stays silent when the answer is no.
@@ -36,7 +36,7 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
   - Over time it would learn which pseudonyms are cleared for which jobs. That is a side channel inside a component that is open to prompt injection.
 
 ## v4 (current): the gate asks Clearance
-[4_surge_flow_gate_asks_clearance.html](4_surge_flow_gate_asks_clearance.html)
+![4_surge_flow_gate_asks_clearance](4_surge_flow_gate_asks_clearance.svg)
 
 - **Change:**
   - The Matcher only **proposes** "R-4821 for job J" and is never told the result.
