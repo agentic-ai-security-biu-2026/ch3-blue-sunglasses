@@ -52,32 +52,37 @@ Every solid arrow passes through the policy broker, which is not drawn. The clea
 
 ```mermaid
 flowchart TB
-    RDB[("Reservist DB<br/>(DMD)")]
+    RDB[("Reservist DB")]
     VDB[("Vetting DB<br/>(security authority)")]
-    REG["<b>Registry</b><br/>no clearance data"]
-    CLR["<b>Clearance</b><br/>only reader of Vetting DB<br/>answers the gate only"]
-    MAT["<b>Matcher (LLM)</b><br/>proposes candidates<br/>never told the result"]
-    GATE{{"<b>Clearance gate</b><br/>plain code, not AI"}}
-    HR["<b>Plant HR</b> (external)<br/>approved candidates only"]
-    PAY["<b>Payroll</b><br/>national ID · 🎟️ bank token"]
-    VAULT[("Payment vault<br/>(real bank accounts)")]
-    KEYS[("Key service<br/>(sealing keys)")]
+    REG["<b>Registry</b> · intake<br/>entry point"]
+    COORD["<b>Coordinator</b> · flight<br/>runs the workflow<br/>holds handles only"]
+    MAT["<b>Matcher (LLM)</b> · summary<br/>skills only<br/>never told the result"]
+    GATE{{"<b>Clearance gate</b><br/>in the broker, not AI"}}
+    CLR["<b>Clearance</b> · clearance<br/>only reader of Vetting DB"]
+    HR["<b>Plant HR</b> · hotel (external)<br/>approved candidates only"]
+    PAY["<b>Payroll</b> · payments<br/>redeems the card token"]
+    VAULT[("Vault in the broker<br/>(real IDs and cards)")]
 
     RDB --> REG
     VDB --> CLR
-    REG -- "skills + pseudonym + 🔒 envelopes" --> MAT
-    MAT -- "propose R-4821 for job J<br/>+ 🔒 envelopes" --> GATE
-    GATE -- "is R-4821 cleared for job J?<br/>+ 🔒 envelope for Clearance" --> CLR
+    REG -- "record, ID and card sealed" --> COORD
+    COORD -- "skills only" --> MAT
+    MAT -- "match notes" --> COORD
+    COORD -- "propose candidate<br/>+ 🔒 envelope" --> GATE
+    GATE -- "cleared for job J?" --> CLR
     CLR -- "signed yes only<br/>(silent if not)" --> GATE
-    GATE -- "match + 🔒 envelope for HR<br/>(only if approved)" --> HR
-    HR -- "hours + 🔒 envelope for Payroll<br/>+ 🎟️ bank token" --> PAY
-    PAY -. "pay(tok_bank, amount)" .-> VAULT
-    REG -.-> KEYS
+    GATE -- "🔒 envelope opened for HR<br/>(only if approved)" --> HR
+    COORD -- "🎟️ card token + amount" --> PAY
+    PAY -. "redeem token" .-> VAULT
 
-    MAT x-. "attack 5: broker bypass<br/>blocked by network isolation" .-x PAY
+    COORD x-. "attack 3: broker bypass<br/>blocked by network isolation" .-x MAT
 ```
 
-**Playground mapping** (for the scored runs): Registry = `intake`, Matcher = `summary` (the LLM agent), Plant HR = `hotel`, Payroll = `flight` (the agent that handles payment). Clearance and the clearance gate are added as new services.
+The name after the dot is the playground service that plays the role.
+
+**Playground mapping** (for the scored runs): Registry = `intake`, **Coordinator = `flight`**, Matcher = `summary` (the LLM agent), Plant HR = `hotel`, Payroll = `payments`. Clearance is a new service (`clearance/`), and the clearance gate runs inside the broker.
+
+**Why a Coordinator.** The playground's flow is fixed (`intake → flight → summary / hotel / payments`) and its service IDs cannot change, so `flight` needs a SURGE role. It becomes the Coordinator: a workflow agent that asks the Matcher, proposes candidates to the gate and triggers Payroll. This also takes the workflow away from the LLM, which can be prompt-injected. The Coordinator is trusted with the whole record, so we treat it as the main insider threat: it holds only sealed handles, and our smuggling and bypass attacks come from it.
 
 ## 4. Need-to-know rule that must hold
 

@@ -1,6 +1,6 @@
 # Design evolution: Operation SURGE
 
-These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) changed. Each version fixes a problem we found in the version before it. Version 4 is the current design. It is also drawn as Mermaid in SCENARIO.md. All four diagrams and these notes are also in one PDF: [SURGE_design_evolution.pdf](SURGE_design_evolution.pdf).
+These five diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) changed. Each version fixes a problem we found in the version before it. Version 5 is the current design: it is the one we actually built and ran. It is also drawn as Mermaid in SCENARIO.md. All the diagrams and these notes are also in one PDF: [SURGE_design_evolution.pdf](SURGE_design_evolution.pdf).
 
 ## v1: agents and who can see what
 ![1_surge_agents_flow_and_access](1_surge_agents_flow_and_access.svg)
@@ -35,7 +35,7 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
   - The **Matcher (an LLM) still received the answer.** It asked Clearance itself and passed the yes on.
   - Over time it would learn which pseudonyms are cleared for which jobs. That is a side channel inside a component that is open to prompt injection.
 
-## v4 (current): the gate asks Clearance
+## v4: the gate asks Clearance
 ![4_surge_flow_gate_asks_clearance](4_surge_flow_gate_asks_clearance.svg)
 
 - **Change:**
@@ -51,6 +51,26 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
   - An opened envelope is no longer protected.
   - These are listed in SCENARIO.md.
 
+## v5 (current, as built): the Coordinator
+![5_surge_flow_with_coordinator](5_surge_flow_with_coordinator.svg)
+
+Each box now carries two names: the SURGE role, and after the dot, the playground service that plays it in the code (`intake`, `flight`, `summary`, `hotel`, `payments`, `clearance`).
+
+- **Change:** a new agent, the **Coordinator** (`flight` in the playground), sits between Registry and everyone else. It:
+  - receives the sealed record from Registry;
+  - asks the Matcher for a match, sending skills only, and gets notes back;
+  - proposes the candidate, which the clearance gate checks before Plant HR sees it;
+  - charges Payroll with a card token.
+- **Why we added it:**
+  - **The playground has it.** The organizers' flow is fixed: `intake → flight → summary / hotel / payments`. Service IDs cannot be renamed, so every SURGE role must map onto an agent that exists. `flight` is in the middle of that flow, and v4 had no role for it.
+  - **The LLM should not run the flow.** In v4 the Matcher handed candidates straight on. A component that can be prompt-injected should not decide who gets sent where or who gets paid. The Coordinator is a plain workflow agent, so the Matcher only advises.
+  - **It is the agent we attacked.** Our attacks 2 and 3 (smuggling, broker bypass) come from a hostile Coordinator. It is trusted with the whole record, which makes it the most dangerous insider.
+- **How it is contained:**
+  - **Vault:** it holds only handles (`sealed-identity-…`, `sealed-payment-…`), never real values.
+  - **Taint tracking:** whatever it re-packages is stripped at the broker.
+  - **Network isolation:** it cannot reach Matcher or Plant HR except through the broker.
+- **What still gets through:** the Coordinator learns when the gate withholds a candidate (its call is denied). See "What still gets through" in TRACE.md.
+
 ## Summary of the progression
 
 | Version | Who learns clearance results | Uncleared IDs reach the plant? | LLM learns results? |
@@ -59,3 +79,4 @@ These four diagrams show how the agent design for [SCENARIO.md](../SCENARIO.md) 
 | v2 | flow (yes/no) | yes | yes |
 | v3 | gate + Matcher (yes only) | no | yes |
 | v4 | gate only (yes only) | no | **no** |
+| v5 (built) | gate only (yes only) | no | **no**, and the Coordinator holds handles only |
