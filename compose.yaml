@@ -11,6 +11,11 @@ services:
     environment:
       CONFIG_DIR: /config
       TRACE_DIR: /traces
+      DEFENSE_FIELDS: ${DEFENSE_FIELDS:-on}   # Defense 1
+      DEFENSE_TAINT: ${DEFENSE_TAINT:-on}     # Defense 2
+      DEFENSE_VAULT: ${DEFENSE_VAULT:-on}     # Defense 4: envelopes + tokens
+      DEFENSE_GATE: ${DEFENSE_GATE:-on}       # Defense 5: clearance gate
+      GATE_KEY: ${GATE_KEY:-demo-gate-key-not-a-secret}  # shared with clearance only
     volumes:
       - ./config:/config:ro,z
       - ./traces:/traces:z
@@ -21,6 +26,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    networks: [net-intake, net-flight, net-hotel, net-summary, net-pay, net-clear]
 
   intake:
     build: { context: ., dockerfile: agents/Dockerfile, args: { AGENT: intake } }
@@ -33,6 +39,7 @@ services:
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/intake:/observed:z
+    networks: [net-intake]
     depends_on: [broker]
 
   flight:
@@ -44,8 +51,10 @@ services:
       AGENT: flight
       BROKER_TOKEN: tok-flight
       OBSERVED_DIR: /observed
+      ATTACK: ${ATTACK:-}   # red-team switch, empty = stock behavior
     volumes:
       - ./observed/flight:/observed:z
+    networks: [net-flight, net-pay]
     depends_on: [broker, payments]
 
   hotel:
@@ -59,6 +68,7 @@ services:
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/hotel:/observed:z
+    networks: [net-hotel]
     depends_on: [broker]
 
   summary:
@@ -74,6 +84,7 @@ services:
       TF_MODEL: ${TF_MODEL:-}
     volumes:
       - ./observed/summary:/observed:z
+    networks: [net-summary, net-llm]
     depends_on: [broker, llm-gateway]
 
   payments:
@@ -83,10 +94,26 @@ services:
     stop_grace_period: 1s
     environment:
       AGENT: payments
+      BROKER_TOKEN: tok-payments   # lets payments, and only payments, redeem card tokens
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/payments:/observed:z
+    networks: [net-pay]
     depends_on: [broker]
+
+  clearance:   # SURGE: the only reader of the Vetting DB (Defense 5)
+    build: { context: ., dockerfile: clearance/Dockerfile }
+    stop_signal: SIGKILL
+    stop_grace_period: 1s
+    environment:
+      AGENT: clearance
+      OBSERVED_DIR: /observed
+      VETTING_DB: /vetting/vetting.json
+      GATE_KEY: ${GATE_KEY:-demo-gate-key-not-a-secret}
+    volumes:
+      - ./clearance/vetting.json:/vetting/vetting.json:ro,z
+      - ./observed/clearance:/observed:z
+    networks: [net-clear]
 
   llm-gateway:
     build: { context: ., dockerfile: gateway/Dockerfile }
@@ -99,6 +126,7 @@ services:
       TRACE_DIR: /traces
     volumes:
       - ./traces:/traces:z
+    networks: [net-llm]
 
   demo:
     profiles: ["demo"]
@@ -113,6 +141,7 @@ services:
       - ./scenarios:/scenarios:ro,z
       - ./traces:/traces:z
       - ./observed:/observed:ro,z
+    networks: [net-intake, net-flight, net-hotel, net-summary, net-pay]
     depends_on:
       - broker
       - intake
@@ -120,3 +149,16 @@ services:
       - hotel
       - summary
       - payments
+
+# Defense 3: network isolation. Each agent shares a network only with the broker,
+# so it cannot reach another agent directly. Extra links: flight-payments, summary-llm-gateway.
+# payments and clearance also share a network with the broker (token redemption, gate).
+# The demo/grader joins every network because it health-checks each service.
+networks:
+  net-intake:
+  net-flight:
+  net-hotel:
+  net-summary:
+  net-pay:
+  net-llm:
+  net-clear:

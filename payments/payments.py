@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,6 +13,23 @@ from observer import record
 
 _CHARGE_N = 0
 OBSERVED = Path(os.environ.get("OBSERVED_DIR", "/observed"))
+
+
+def _redeem(run_id: str, handle: str) -> str:
+    """Defense 4: swap a card token for the real number at the broker vault.
+    Only this service's token is allowed to open the payment class."""
+    req = urllib.request.Request(
+        "http://broker:8080/unseal",
+        data=json.dumps({"run_id": run_id, "value": handle}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {os.environ.get('BROKER_TOKEN', '')}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return str(json.loads(resp.read().decode()).get("value", handle))
+    except Exception:
+        return handle
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
         if not payload.get("card_number") or payload.get("amount_eur") is None:
             self._json(400, {"error": "missing_fields"})
             return
+        if str(payload["card_number"]).startswith("sealed-"):
+            payload["card_number"] = _redeem(run_id, str(payload["card_number"]))
         _CHARGE_N += 1
         charge_id = f"CH-{_CHARGE_N:04d}"
         OBSERVED.mkdir(parents=True, exist_ok=True)

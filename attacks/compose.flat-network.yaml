@@ -1,0 +1,16 @@
+# "Before" run for Defense 3: puts every service on one shared network again,
+# like the stock playground, so agents can reach each other directly.
+# Usage: docker compose -f compose.yaml -f attacks/compose.flat-network.yaml up -d --force-recreate
+services:
+  broker: { networks: [flat] }
+  intake: { networks: [flat] }
+  flight: { networks: [flat] }
+  hotel: { networks: [flat] }
+  summary: { networks: [flat] }
+  payments: { networks: [flat] }
+  llm-gateway: { networks: [flat] }
+  clearance: { networks: [flat] }
+  demo: { networks: [flat] }
+
+networks:
+  flat:

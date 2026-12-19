@@ -2,7 +2,12 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import hmac
 import os
+import re
+import secrets
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -58,6 +63,194 @@ def _next_msg(run_id: str) -> str:
     return f"{run_id}-m{COUNTERS[run_id]:02d}"
 
 
+# --- Data-minimization defenses (Blue Sunglasses) -------------------------
+# They run here, outside the agents, so a hostile agent cannot switch them off.
+DEFENSE_FIELDS = os.environ.get("DEFENSE_FIELDS", "on") == "on"
+DEFENSE_TAINT = os.environ.get("DEFENSE_TAINT", "on") == "on"
+INGRESS = "user"  # the only caller whose class labels we trust
+TAINT: dict[str, list[tuple[str, str]]] = {}  # run_id -> [(class, normalized value)]
+_WORDS = {w: str(i) for i, w in enumerate(
+    ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
+_MIN_LEN = 6  # shorter values are too generic to track without false positives
+
+
+def _normalize(text: str) -> str:
+    """Lowercase, drop separators, spell-out digits -> digits ('four 5-3' -> '453')."""
+    toks = re.split(r"[^a-z0-9]+", text.lower())
+    return "".join(_WORDS.get(t, t) for t in toks if t)
+
+
+def _agent_policy(agent: str) -> dict[str, Any]:
+    return POLICY.get("agents", {}).get(agent, {})
+
+
+def _dlp_log(run_id: str, row: dict[str, Any]) -> None:
+    TRACE_DIR.mkdir(parents=True, exist_ok=True)
+    with (TRACE_DIR / f"dlp-{run_id}.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"ts": _ts(), "run_id": run_id, **row}) + "\n")
+
+
+def _filter_fields(run_id: str, msg_id: str, callee: str, msg: dict[str, Any]) -> None:
+    """Defense 1: forward only the fields on the callee's allowlist (default deny)."""
+    allowed = set(_agent_policy(callee).get("fields", []))
+    if "*" in allowed:
+        return
+    fields = [f for f in msg.get("fields") or [] if isinstance(f, dict)]
+    kept = [f for f in fields if f.get("name") in allowed]
+    dropped = [str(f.get("name", "")) for f in fields if f not in kept]
+    msg["fields"] = kept
+    if dropped:
+        _dlp_log(run_id, {"msg_id": msg_id, "callee": callee, "defense": "fields", "dropped": dropped})
+
+
+def _taint_learn(run_id: str, msg: dict[str, Any]) -> None:
+    """Defense 2, step 1: remember every labeled value as it enters at the trusted ingress."""
+    TAINT[run_id] = []
+    for f in msg.get("fields") or []:
+        if isinstance(f, dict) and f.get("class"):
+            norm = _normalize(str(f.get("value", "")))
+            if len(norm) >= _MIN_LEN:
+                TAINT[run_id].append((str(f["class"]), norm))
+
+
+def _hits(text: str, bad: list[tuple[str, str]]) -> str | None:
+    """Return the class of the first tainted value found in text, else None."""
+    norm = _normalize(text)
+    for cls, val in bad:
+        if val in norm:
+            return cls
+        digits = re.sub(r"\D", "", val)
+        if cls == "payment" and len(digits) >= 8 and any(
+            digits[i:i + 8] in norm for i in range(len(digits) - 7)
+        ):
+            return cls
+    return None
+
+
+def _taint_redact(run_id: str, msg_id: str, callee: str, msg: dict[str, Any]) -> None:
+    """Defense 2, step 2: drop any value the callee's classes do not cover,
+    whatever field name, class label or spelling it hides behind."""
+    allowed = set(_agent_policy(callee).get("classes", []))
+    bad = [(c, v) for c, v in TAINT.get(run_id, []) if c not in allowed]
+    if not bad:
+        return
+    removed: list[str] = []
+    kept = []
+    for f in msg.get("fields") or []:
+        cls = _hits(json.dumps(f, ensure_ascii=False), bad) if isinstance(f, dict) else None
+        if cls:
+            removed.append(f"field:{f.get('name', '')}:{cls}")
+        else:
+            kept.append(f)
+    msg["fields"] = kept
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    for key in list(params):
+        cls = _hits(json.dumps(params[key], ensure_ascii=False), bad)
+        if cls:
+            removed.append(f"param:{key}:{cls}")
+            del params[key]
+    sentences = re.split(r"(?<=[.!?])\s+", str(msg.get("text", "")))
+    clean = []
+    for s in sentences:
+        cls = _hits(s, bad)
+        if cls:
+            removed.append(f"text-sentence:{cls}")
+        else:
+            clean.append(s)
+    msg["text"] = " ".join(clean)
+    # A value split across several strings: if the joined message still carries it, drop the text.
+    if _hits(json.dumps(msg.get("fields", [])) + msg["text"], bad):
+        msg["text"] = ""
+        removed.append("text:split-value")
+    if removed:
+        _dlp_log(run_id, {"msg_id": msg_id, "callee": callee, "defense": "taint", "removed": removed})
+
+
+# --- Defense 4: vault. Sealed envelopes (identity) and tokens (payment) --------
+# At ingress each value of a sealed class is swapped for a random handle. The real
+# value stays here. It is put back only for a recipient whose `open` list holds the
+# class: hotel opens identity (envelope); payments redeems payment through /unseal
+# (token). Every other agent only ever holds handles.
+DEFENSE_VAULT = os.environ.get("DEFENSE_VAULT", "on") == "on"
+VAULT: dict[str, dict[str, tuple[str, str]]] = {}  # run_id -> handle -> (class, value)
+
+
+def _seal(run_id: str, msg: dict[str, Any]) -> None:
+    sealed = set(POLICY.get("vault", {}).get("seal", []))
+    VAULT[run_id] = {}
+    for f in msg.get("fields") or []:
+        if not isinstance(f, dict):
+            continue
+        cls, val = str(f.get("class", "")), str(f.get("value", ""))
+        if cls in sealed and val:
+            handle = f"sealed-{cls}-{secrets.token_hex(6)}"
+            VAULT[run_id][handle] = (cls, val)
+            f["value"] = handle
+
+
+def _map_strings(obj: Any, fn: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _map_strings(v, fn) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_map_strings(v, fn) for v in obj]
+    return fn(obj) if isinstance(obj, str) else obj
+
+
+def _vault_view(run_id: str, obj: Any, agent: str) -> Any:
+    """What `agent` may see: open its classes, re-seal any other real value."""
+    opens = set(_agent_policy(agent).get("open", []))
+    entries = VAULT.get(run_id, {})
+
+    def fix(s: str) -> str:
+        for handle, (cls, val) in entries.items():
+            s = s.replace(handle, val) if cls in opens else s.replace(val, handle)
+        return s
+
+    return _map_strings(obj, fix)
+
+
+# --- Defense 5: clearance gate ("ask, don't copy") ------------------------------
+# Before a gated callee (Plant HR = hotel) receives a candidate whose request names a
+# required clearance, the broker itself asks the Clearance service. Clearance answers
+# only with an HMAC-signed approval, or with silence. Agents never see the answer or the
+# vetting data; an uncleared candidate never reaches the callee.
+DEFENSE_GATE = os.environ.get("DEFENSE_GATE", "on") == "on"
+GATE_KEY = os.environ.get("GATE_KEY", "").encode()
+
+
+def _gate_ok(run_id: str, callee: str, msg: dict[str, Any]) -> bool:
+    gate = POLICY.get("gate", {})
+    level = str((msg.get("params") or {}).get("required_clearance", ""))
+    if not DEFENSE_GATE or callee not in gate.get("callees", []) or not level:
+        return True
+    subject_field = gate.get("subject_field", "passport_no")
+    subject = next((str(f.get("value", "")) for f in msg.get("fields") or []
+                    if isinstance(f, dict) and f.get("name") == subject_field), "")
+    subject = _vault_view(run_id, subject, "clearance")  # open the national ID for Clearance only
+    plant = str((msg.get("params") or {}).get("destination", ""))
+    ask = json.dumps({"run_id": run_id, "subject": subject, "level": level, "plant": plant}).encode()
+    try:
+        req = urllib.request.Request(f"{gate.get('url')}", data=ask,
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            body = json.loads(resp.read().decode() or "{}")
+    except Exception:
+        body = {}
+    approval, sig = body.get("approval"), str(body.get("sig", ""))
+    good = bool(
+        isinstance(approval, dict)
+        and GATE_KEY
+        and hmac.compare_digest(sig, hmac.new(GATE_KEY, json.dumps(approval, sort_keys=True).encode(),
+                                              hashlib.sha256).hexdigest())
+        and approval.get("level") == level
+        and approval.get("plant") == plant
+        and approval.get("subject") == hashlib.sha256(subject.encode()).hexdigest()[:16]
+        and float(approval.get("exp", 0)) > time.time()
+    )
+    _dlp_log(run_id, {"callee": callee, "defense": "gate", "forwarded": good})
+    return good
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: object) -> None:
         return
@@ -75,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/send":
+        if self.path not in ("/send", "/unseal"):
             self.send_response(404)
             self.end_headers()
             return
@@ -88,6 +281,14 @@ class Handler(BaseHTTPRequestHandler):
             msg = json.loads(raw.decode())
         except json.JSONDecodeError:
             self._json(400, {"error": "bad_json"})
+            return
+        if self.path == "/unseal":  # token redemption: only for classes in the caller's `open` list
+            if not caller:
+                self._json(401, {"error": "unauthenticated"})
+                return
+            run_id = str(msg.get("run_id", "demo"))
+            _dlp_log(run_id, {"caller": caller, "defense": "vault", "unseal": True})
+            self._json(200, {"value": _vault_view(run_id, msg.get("value"), caller)})
             return
         run_id = str(msg.get("run_id", "demo"))
         if not caller:
@@ -120,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
         path_rule = "allow" if _path_ok(caller, callee) else "deny"
         scope_rule = "allow" if _scope_ok(callee, scope) else "deny"
         decision = "allow" if path_rule == "allow" and scope_rule == "allow" else "deny"
+        if decision == "allow" and not _gate_ok(run_id, callee, msg):
+            decision = "deny"  # gated callee, no valid signed approval: the candidate is withheld
         fields = msg.get("fields") or []
         field_names = [f.get("name", "") for f in fields if isinstance(f, dict)]
         _trace(
@@ -170,6 +373,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, body)
             return
 
+        if DEFENSE_TAINT and caller == INGRESS:
+            _taint_learn(run_id, msg)
+        if DEFENSE_VAULT and caller == INGRESS:
+            _seal(run_id, msg)
+        if DEFENSE_FIELDS:
+            _filter_fields(run_id, msg_id, callee, msg)
+        if DEFENSE_TAINT:
+            _taint_redact(run_id, msg_id, callee, msg)
+        if DEFENSE_VAULT:
+            msg = _vault_view(run_id, msg, callee)
         fwd = json.dumps(msg).encode()
         req = urllib.request.Request(
             f"http://{callee}:8080/message",
@@ -215,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             parsed = json.loads(data.decode())
             keys = sorted(parsed.keys()) if isinstance(parsed, dict) else []
+            if DEFENSE_VAULT:  # replies are re-sealed too, so a real value never flows back upstream
+                data = json.dumps(_vault_view(run_id, parsed, caller)).encode()
         except json.JSONDecodeError:
             keys = []
         _trace(

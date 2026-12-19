@@ -1,0 +1,5 @@
+{
+  "_note": "Fictional Vetting DB. National IDs are synthetic test values.",
+  "000000018": {"level": "secret", "file": "VF-0018 (fictional vetting file, never leaves this service)"},
+  "000000026": {"level": "confidential", "file": "VF-0026 (fictional vetting file, never leaves this service)"}
+}

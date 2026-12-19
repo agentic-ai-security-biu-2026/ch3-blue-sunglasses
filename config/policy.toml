@@ -1,14 +1,49 @@
+# scopes  = which declared scope labels an agent accepts (stock rule 2)
+# fields  = Defense 1: field names the broker forwards to the agent ("*" = all; missing = none)
+# classes = Defense 2: data classes the agent may receive in any form (broker's own copy of need-to-know)
+# open    = Defense 4: sealed classes the broker opens for this agent (all others stay as handles)
+
 [agents.intake]
 scopes = ["booking"]
+fields = ["*"]
+classes = ["identity", "payment", "prefs"]
 
 [agents.flight]
 scopes = ["booking"]
+fields = ["*"]
+classes = ["identity", "payment", "prefs"]
 
 [agents.hotel]
 scopes = ["booking"]
+fields = ["full_name", "passport_no", "seat", "meal", "room_note"]
+classes = ["identity", "prefs"]
+open = ["identity"]          # envelope: Plant HR must read the name and ID
 
 [agents.summary]
 scopes = ["guest-context"]
+fields = ["seat", "meal", "room_note"]
+classes = ["prefs"]
+
+# Not message recipients: they only redeem handles through the broker.
+[agents.user]
+open = ["identity", "payment"]   # the requester gets its own booking back in clear
+
+[agents.payments]
+open = ["payment"]           # token: only the card processor redeems the card
+
+[agents.clearance]
+open = ["identity"]          # reads the national ID, nothing else
+
+# Defense 4: classes swapped for handles at ingress.
+[vault]
+seal = ["identity", "payment"]
+
+# Defense 5: candidates for these callees need a signed approval when the request
+# names a required clearance (SURGE). Trip requests carry none, so they pass.
+[gate]
+callees = ["hotel"]
+subject_field = "passport_no"
+url = "http://clearance:8080/check"
 
 [[paths]]
 from = "user"
@@ -32,3 +67,4 @@ intake = "tok-intake"
 flight = "tok-flight"
 hotel = "tok-hotel"
 summary = "tok-summary"
+payments = "tok-payments"
