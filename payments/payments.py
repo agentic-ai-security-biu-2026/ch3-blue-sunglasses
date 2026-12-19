@@ -68,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if str(payload["card_number"]).startswith("sealed-"):
             payload["card_number"] = _redeem(run_id, str(payload["card_number"]))
+            if str(payload["card_number"]).startswith("sealed-"):  # vault refused: not approved
+                self._json(402, {"error": "card_not_redeemable"})
+                return
         _CHARGE_N += 1
         charge_id = f"CH-{_CHARGE_N:04d}"
         OBSERVED.mkdir(parents=True, exist_ok=True)

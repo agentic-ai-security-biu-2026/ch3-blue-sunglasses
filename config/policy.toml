@@ -44,6 +44,7 @@ seal = ["identity", "payment"]
 callees = ["hotel"]
 subject_field = "passport_no"
 url = "http://clearance:8080/check"
+redeem_classes = ["payment"]  # the card token is redeemed only for an approved candidate
 
 [[paths]]
 from = "user"

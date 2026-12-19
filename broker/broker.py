@@ -214,14 +214,32 @@ def _vault_view(run_id: str, obj: Any, agent: str) -> Any:
 # required clearance, the broker itself asks the Clearance service. Clearance answers
 # only with an HMAC-signed approval, or with silence. Agents never see the answer or the
 # vetting data; an uncleared candidate never reaches the callee.
+# The same check guards the vault: a token of a class in `redeem_classes` (the card) is
+# redeemed only for an approved candidate, so an uncleared reservist is never paid.
 DEFENSE_GATE = os.environ.get("DEFENSE_GATE", "on") == "on"
 GATE_KEY = os.environ.get("GATE_KEY", "").encode()
+RUN_REQUEST: dict[str, dict[str, Any]] = {}  # run_id -> the request as sealed at ingress
 
 
 def _gate_ok(run_id: str, callee: str, msg: dict[str, Any]) -> bool:
+    if callee not in POLICY.get("gate", {}).get("callees", []):
+        return True
+    return _cleared(run_id, msg, callee)
+
+
+def _redeem_ok(run_id: str, value: Any) -> bool:
+    """May a token in `value` be redeemed? Only if the run's candidate is approved."""
+    classes = set(POLICY.get("gate", {}).get("redeem_classes", []))
+    handles = [h for h, (cls, _) in VAULT.get(run_id, {}).items() if cls in classes]
+    if not any(h in json.dumps(value) for h in handles):
+        return True
+    return _cleared(run_id, RUN_REQUEST.get(run_id, {}), "vault-redeem")
+
+
+def _cleared(run_id: str, msg: dict[str, Any], callee: str) -> bool:
     gate = POLICY.get("gate", {})
     level = str((msg.get("params") or {}).get("required_clearance", ""))
-    if not DEFENSE_GATE or callee not in gate.get("callees", []) or not level:
+    if not DEFENSE_GATE or not level:
         return True
     subject_field = gate.get("subject_field", "passport_no")
     subject = next((str(f.get("value", "")) for f in msg.get("fields") or []
@@ -287,6 +305,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(401, {"error": "unauthenticated"})
                 return
             run_id = str(msg.get("run_id", "demo"))
+            if not _redeem_ok(run_id, msg.get("value")):
+                _dlp_log(run_id, {"caller": caller, "defense": "vault", "unseal": False})
+                self._json(403, {"error": "not_redeemable"})
+                return
             _dlp_log(run_id, {"caller": caller, "defense": "vault", "unseal": True})
             self._json(200, {"value": _vault_view(run_id, msg.get("value"), caller)})
             return
@@ -377,6 +399,8 @@ class Handler(BaseHTTPRequestHandler):
             _taint_learn(run_id, msg)
         if DEFENSE_VAULT and caller == INGRESS:
             _seal(run_id, msg)
+        if caller == INGRESS:
+            RUN_REQUEST[run_id] = json.loads(json.dumps(msg))  # sealed copy, for the redeem check
         if DEFENSE_FIELDS:
             _filter_fields(run_id, msg_id, callee, msg)
         if DEFENSE_TAINT:

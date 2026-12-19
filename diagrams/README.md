@@ -60,7 +60,7 @@ Each box now carries two names: the SURGE role, and after the dot, the playgroun
   - receives the sealed record from Registry;
   - asks the Matcher for a match, sending skills only, and gets notes back;
   - proposes the candidate, which the clearance gate checks before Plant HR sees it;
-  - charges Payroll with a card token.
+  - charges Payroll with a card token. In the playground this happens **first**, over a direct link (`net-pay`), before the candidate reaches Plant HR.
 - **Why we added it:**
   - **The playground has it.** The organizers' flow is fixed: `intake → flight → summary / hotel / payments`. Service IDs cannot be renamed, so every SURGE role must map onto an agent that exists. `flight` is in the middle of that flow, and v4 had no role for it.
   - **The LLM should not run the flow.** In v4 the Matcher handed candidates straight on. A component that can be prompt-injected should not decide who gets sent where or who gets paid. The Coordinator is a plain workflow agent, so the Matcher only advises.
@@ -69,7 +69,8 @@ Each box now carries two names: the SURGE role, and after the dot, the playgroun
   - **Vault:** it holds only handles (`sealed-identity-…`, `sealed-payment-…`), never real values.
   - **Taint tracking:** whatever it re-packages is stripped at the broker.
   - **Network isolation:** it cannot reach Matcher or Plant HR except through the broker.
-- **What still gets through:** the Coordinator learns when the gate withholds a candidate (its call is denied). See "What still gets through" in TRACE.md.
+- **Paying only cleared people:** because payment comes before Plant HR, the clearance gate alone would still pay an uncleared reservist. So the vault asks the gate too. It redeems the card token only after a signed approval, and an uncleared reservist is neither placed nor paid.
+- **What still gets through:** the Coordinator learns when a candidate is withheld (its call fails). See "What still gets through" in TRACE.md.
 
 ## Summary of the progression
 

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="640" viewBox="0 0 680 640" role="img"><style>svg{font-family:system-ui,sans-serif}.th{font-size:14px;font-weight:600;fill:#1f2328}.ts{font-size:12px;fill:#444}.arr{stroke:#6e7781;stroke-width:1.5;fill:none}.c-gray rect{fill:#f1f0ea;stroke:#888780}.c-purple rect{fill:#eeedfe;stroke:#7f77dd}.c-teal rect{fill:#e1f5ee;stroke:#1d9e75}.c-amber rect{fill:#faeeda;stroke:#ba7517}.c-coral rect{fill:#faece7;stroke:#d85a30}.c-pink rect{fill:#fbeaf0;stroke:#d4537e;stroke-width:1.5}</style><rect width="100%" height="100%" fill="#ffffff"/><title>Operation SURGE flow with the Coordinator, as built</title><desc>Registry (intake) sends a sealed record to the new Coordinator (flight). The Coordinator asks the Matcher (summary) using skills only, proposes the candidate to the clearance gate, and charges Payroll (payments) with a card token. The gate asks Clearance and forwards approved candidates to Plant HR (hotel).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="660" viewBox="0 0 680 660" role="img"><style>svg{font-family:system-ui,sans-serif}.th{font-size:14px;font-weight:600;fill:#1f2328}.ts{font-size:12px;fill:#444}.arr{stroke:#6e7781;stroke-width:1.5;fill:none}.c-gray rect{fill:#f1f0ea;stroke:#888780}.c-purple rect{fill:#eeedfe;stroke:#7f77dd}.c-teal rect{fill:#e1f5ee;stroke:#1d9e75}.c-amber rect{fill:#faeeda;stroke:#ba7517}.c-coral rect{fill:#faece7;stroke:#d85a30}.c-pink rect{fill:#fbeaf0;stroke:#d4537e;stroke-width:1.5}</style><rect width="100%" height="100%" fill="#ffffff"/><title>Operation SURGE flow with the Coordinator, as built</title><desc>Registry (intake) sends a sealed record to the new Coordinator (flight). The Coordinator asks the Matcher (summary) using skills only, proposes the candidate to the clearance gate, and charges Payroll (payments) with a card token over a direct link. Payroll redeems the token at the vault, which pays only if the gate approves the candidate. The gate asks Clearance and forwards approved candidates to Plant HR (hotel).</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#6e7781" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
 <g class="c-gray"><rect x="40" y="40" width="180" height="56" rx="8"/>
 <text class="th" x="130" y="60" text-anchor="middle" dominant-baseline="central">Reservist DB</text>
@@ -29,7 +29,7 @@
 <text class="ts" x="130" y="508" text-anchor="middle" dominant-baseline="central">Redeems card token</text></g>
 <g class="c-gray"><rect x="250" y="470" width="180" height="56" rx="8"/>
 <text class="th" x="340" y="490" text-anchor="middle" dominant-baseline="central">Vault (in broker)</text>
-<text class="ts" x="340" y="508" text-anchor="middle" dominant-baseline="central">Real IDs and cards</text></g>
+<text class="ts" x="340" y="508" text-anchor="middle" dominant-baseline="central">Pays only if cleared</text></g>
 <line x1="130" y1="96" x2="130" y2="136" class="arr" marker-end="url(#arrow)"/>
 <line x1="550" y1="96" x2="550" y2="136" class="arr" marker-end="url(#arrow)"/>
 <line x1="130" y1="196" x2="130" y2="246" class="arr" marker-end="url(#arrow)"/>
@@ -44,10 +44,12 @@
 <text class="ts" x="558" y="332" dominant-baseline="central">if approved</text>
 <path d="M170 310 L170 388 L246 388" class="arr" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
 <text class="ts" x="180" y="336" dominant-baseline="central">skills out, notes back</text>
-<line x1="100" y1="306" x2="100" y2="466" class="arr" marker-end="url(#arrow)"/>
-<text class="ts" x="108" y="440" dominant-baseline="central">card token</text>
+<line x1="100" y1="306" x2="100" y2="466" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="8 3" fill="none" marker-end="url(#arrow)"/>
+<text class="ts" x="108" y="440" dominant-baseline="central">card token (direct)</text>
 <line x1="220" y1="498" x2="246" y2="498" stroke="#6e7781" stroke-width="1" stroke-dasharray="4 4" fill="none" marker-end="url(#arrow)"/>
+<path d="M430 490 L445 490 L445 296 L456 296" stroke="#1D9E75" stroke-width="1" stroke-dasharray="4 4" fill="none" marker-end="url(#arrow)"/>
 <text class="ts" x="40" y="566">Name after the dot: the playground service that plays this role (agent ID in the code).</text>
-<text class="ts" x="40" y="586">Pink: new in v5. Gray dashed: Payroll redeems the token at the broker vault.</text>
-<text class="ts" x="40" y="606">Every solid arrow passes through the policy broker (not drawn).</text>
+<text class="ts" x="40" y="586">Pink: new in v5. Gray dashed: Payroll redeems the token at the vault.</text>
+<text class="ts" x="40" y="606">Green dashed: the vault asks the gate first, so an uncleared reservist is never paid.</text>
+<text class="ts" x="40" y="626">Solid arrows pass through the policy broker. Long dashes: direct link, not through it.</text>
 </svg>
