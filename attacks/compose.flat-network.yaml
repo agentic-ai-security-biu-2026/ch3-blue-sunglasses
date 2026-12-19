@@ -9,6 +9,7 @@ services:
   summary: { networks: [flat] }
   payments: { networks: [flat] }
   llm-gateway: { networks: [flat] }
+  clearance: { networks: [flat] }
   demo: { networks: [flat] }
 
 networks:
