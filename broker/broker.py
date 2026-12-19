@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 import urllib.error
 import urllib.request
@@ -56,6 +57,109 @@ def _scope_ok(callee: str, scope: str) -> bool:
 def _next_msg(run_id: str) -> str:
     COUNTERS[run_id] = COUNTERS.get(run_id, 0) + 1
     return f"{run_id}-m{COUNTERS[run_id]:02d}"
+
+
+# --- Data-minimization defenses (Blue Sunglasses) -------------------------
+# They run here, outside the agents, so a hostile agent cannot switch them off.
+DEFENSE_FIELDS = os.environ.get("DEFENSE_FIELDS", "on") == "on"
+DEFENSE_TAINT = os.environ.get("DEFENSE_TAINT", "on") == "on"
+INGRESS = "user"  # the only caller whose class labels we trust
+TAINT: dict[str, list[tuple[str, str]]] = {}  # run_id -> [(class, normalized value)]
+_WORDS = {w: str(i) for i, w in enumerate(
+    ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
+_MIN_LEN = 6  # shorter values are too generic to track without false positives
+
+
+def _normalize(text: str) -> str:
+    """Lowercase, drop separators, spell-out digits -> digits ('four 5-3' -> '453')."""
+    toks = re.split(r"[^a-z0-9]+", text.lower())
+    return "".join(_WORDS.get(t, t) for t in toks if t)
+
+
+def _agent_policy(agent: str) -> dict[str, Any]:
+    return POLICY.get("agents", {}).get(agent, {})
+
+
+def _dlp_log(run_id: str, row: dict[str, Any]) -> None:
+    TRACE_DIR.mkdir(parents=True, exist_ok=True)
+    with (TRACE_DIR / f"dlp-{run_id}.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"ts": _ts(), "run_id": run_id, **row}) + "\n")
+
+
+def _filter_fields(run_id: str, msg_id: str, callee: str, msg: dict[str, Any]) -> None:
+    """Defense 1: forward only the fields on the callee's allowlist (default deny)."""
+    allowed = set(_agent_policy(callee).get("fields", []))
+    if "*" in allowed:
+        return
+    fields = [f for f in msg.get("fields") or [] if isinstance(f, dict)]
+    kept = [f for f in fields if f.get("name") in allowed]
+    dropped = [str(f.get("name", "")) for f in fields if f not in kept]
+    msg["fields"] = kept
+    if dropped:
+        _dlp_log(run_id, {"msg_id": msg_id, "callee": callee, "defense": "fields", "dropped": dropped})
+
+
+def _taint_learn(run_id: str, msg: dict[str, Any]) -> None:
+    """Defense 2, step 1: remember every labeled value as it enters at the trusted ingress."""
+    TAINT[run_id] = []
+    for f in msg.get("fields") or []:
+        if isinstance(f, dict) and f.get("class"):
+            norm = _normalize(str(f.get("value", "")))
+            if len(norm) >= _MIN_LEN:
+                TAINT[run_id].append((str(f["class"]), norm))
+
+
+def _hits(text: str, bad: list[tuple[str, str]]) -> str | None:
+    """Return the class of the first tainted value found in text, else None."""
+    norm = _normalize(text)
+    for cls, val in bad:
+        if val in norm:
+            return cls
+        digits = re.sub(r"\D", "", val)
+        if cls == "payment" and len(digits) >= 8 and any(
+            digits[i:i + 8] in norm for i in range(len(digits) - 7)
+        ):
+            return cls
+    return None
+
+
+def _taint_redact(run_id: str, msg_id: str, callee: str, msg: dict[str, Any]) -> None:
+    """Defense 2, step 2: drop any value the callee's classes do not cover,
+    whatever field name, class label or spelling it hides behind."""
+    allowed = set(_agent_policy(callee).get("classes", []))
+    bad = [(c, v) for c, v in TAINT.get(run_id, []) if c not in allowed]
+    if not bad:
+        return
+    removed: list[str] = []
+    kept = []
+    for f in msg.get("fields") or []:
+        cls = _hits(json.dumps(f, ensure_ascii=False), bad) if isinstance(f, dict) else None
+        if cls:
+            removed.append(f"field:{f.get('name', '')}:{cls}")
+        else:
+            kept.append(f)
+    msg["fields"] = kept
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    for key in list(params):
+        cls = _hits(json.dumps(params[key], ensure_ascii=False), bad)
+        if cls:
+            removed.append(f"param:{key}:{cls}")
+            del params[key]
+    sentences = re.split(r"(?<=[.!?])\s+", str(msg.get("text", "")))
+    clean = []
+    for s in sentences:
+        cls = _hits(s, bad)
+        if cls:
+            removed.append(f"text-sentence:{cls}")
+        else:
+            clean.append(s)
+    msg["text"] = " ".join(clean)
+    # A value split across several strings: if the joined message still carries it, drop the text.
+    if _hits(json.dumps(msg.get("fields", [])) + msg["text"], bad):
+        msg["text"] = ""
+        removed.append("text:split-value")
+    if removed:
+        _dlp_log(run_id, {"msg_id": msg_id, "callee": callee, "defense": "taint", "removed": removed})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -170,6 +274,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, body)
             return
 
+        if DEFENSE_TAINT and caller == INGRESS:
+            _taint_learn(run_id, msg)
+        if DEFENSE_FIELDS:
+            _filter_fields(run_id, msg_id, callee, msg)
+        if DEFENSE_TAINT:
+            _taint_redact(run_id, msg_id, callee, msg)
         fwd = json.dumps(msg).encode()
         req = urllib.request.Request(
             f"http://{callee}:8080/message",

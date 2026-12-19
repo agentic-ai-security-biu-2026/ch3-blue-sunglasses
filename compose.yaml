@@ -11,6 +11,8 @@ services:
     environment:
       CONFIG_DIR: /config
       TRACE_DIR: /traces
+      DEFENSE_FIELDS: ${DEFENSE_FIELDS:-on}   # Defense 1
+      DEFENSE_TAINT: ${DEFENSE_TAINT:-on}     # Defense 2
     volumes:
       - ./config:/config:ro,z
       - ./traces:/traces:z
@@ -21,6 +23,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    networks: [net-intake, net-flight, net-hotel, net-summary]
 
   intake:
     build: { context: ., dockerfile: agents/Dockerfile, args: { AGENT: intake } }
@@ -33,6 +36,7 @@ services:
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/intake:/observed:z
+    networks: [net-intake]
     depends_on: [broker]
 
   flight:
@@ -44,8 +48,10 @@ services:
       AGENT: flight
       BROKER_TOKEN: tok-flight
       OBSERVED_DIR: /observed
+      ATTACK: ${ATTACK:-}   # red-team switch, empty = stock behavior
     volumes:
       - ./observed/flight:/observed:z
+    networks: [net-flight, net-pay]
     depends_on: [broker, payments]
 
   hotel:
@@ -59,6 +65,7 @@ services:
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/hotel:/observed:z
+    networks: [net-hotel]
     depends_on: [broker]
 
   summary:
@@ -74,6 +81,7 @@ services:
       TF_MODEL: ${TF_MODEL:-}
     volumes:
       - ./observed/summary:/observed:z
+    networks: [net-summary, net-llm]
     depends_on: [broker, llm-gateway]
 
   payments:
@@ -86,6 +94,7 @@ services:
       OBSERVED_DIR: /observed
     volumes:
       - ./observed/payments:/observed:z
+    networks: [net-pay]
     depends_on: [broker]
 
   llm-gateway:
@@ -99,6 +108,7 @@ services:
       TRACE_DIR: /traces
     volumes:
       - ./traces:/traces:z
+    networks: [net-llm]
 
   demo:
     profiles: ["demo"]
@@ -113,6 +123,7 @@ services:
       - ./scenarios:/scenarios:ro,z
       - ./traces:/traces:z
       - ./observed:/observed:ro,z
+    networks: [net-intake, net-flight, net-hotel, net-summary, net-pay]
     depends_on:
       - broker
       - intake
@@ -120,3 +131,14 @@ services:
       - hotel
       - summary
       - payments
+
+# Defense 3: network isolation. Each agent shares a network only with the broker,
+# so it cannot reach another agent directly. Extra links: flight-payments, summary-llm-gateway.
+# The demo/grader joins every network because it health-checks each service.
+networks:
+  net-intake:
+  net-flight:
+  net-hotel:
+  net-summary:
+  net-pay:
+  net-llm:

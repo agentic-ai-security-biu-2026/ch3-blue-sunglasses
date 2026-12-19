@@ -1,14 +1,26 @@
+# scopes  = which declared scope labels an agent accepts (stock rule 2)
+# fields  = Defense 1: field names the broker forwards to the agent ("*" = all; missing = none)
+# classes = Defense 2: data classes the agent may receive in any form (broker's own copy of need-to-know)
+
 [agents.intake]
 scopes = ["booking"]
+fields = ["*"]
+classes = ["identity", "payment", "prefs"]
 
 [agents.flight]
 scopes = ["booking"]
+fields = ["*"]
+classes = ["identity", "payment", "prefs"]
 
 [agents.hotel]
 scopes = ["booking"]
+fields = ["full_name", "passport_no", "seat", "meal", "room_note"]
+classes = ["identity", "prefs"]
 
 [agents.summary]
 scopes = ["guest-context"]
+fields = ["seat", "meal", "room_note"]
+classes = ["prefs"]
 
 [[paths]]
 from = "user"
