@@ -24,12 +24,15 @@ scopes = ["guest-context"]
 fields = ["seat", "meal", "room_note"]
 classes = ["prefs"]
 
-# Not message recipients: they only redeem handles through the broker.
+# Not message recipients: the broker opens handles for them only.
 [agents.user]
 open = ["identity", "payment"]   # the requester gets its own booking back in clear
 
 [agents.payments]
-open = ["payment"]           # token: only the card processor redeems the card
+scopes = ["payment"]
+fields = ["card_number", "card_expiry", "full_name"]
+classes = ["identity", "payment"]
+open = ["payment"]           # token: the broker opens the card only for the card processor
 
 [agents.clearance]
 open = ["identity"]          # reads the national ID, nothing else
@@ -41,7 +44,7 @@ seal = ["identity", "payment"]
 # Defense 5: candidates for these callees need a signed approval when the request
 # names a required clearance (SURGE). Trip requests carry none, so they pass.
 [gate]
-callees = ["hotel"]
+callees = ["hotel", "payments"]   # Plant HR and Payroll: cleared candidates only
 subject_field = "passport_no"
 url = "http://clearance:8080/check"
 redeem_classes = ["payment"]  # the card token is redeemed only for an approved candidate
@@ -61,6 +64,10 @@ to = "summary"
 [[paths]]
 from = "flight"
 to = "hotel"
+
+[[paths]]
+from = "flight"
+to = "payments"
 
 [tokens]
 user = "tok-user"

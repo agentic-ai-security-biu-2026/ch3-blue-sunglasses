@@ -49,20 +49,38 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:  # noqa: N802
-        global _CHARGE_N
-        if self.path != "/charge":
+        # /message: a handoff forwarded by the broker (the normal route).
+        # /charge:  the stock direct call, kept for the "before" runs on a flat network.
+        if self.path not in ("/message", "/charge"):
             self.send_response(404)
             self.end_headers()
             return
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length) if length else b"{}"
         try:
-            payload: dict[str, Any] = json.loads(raw.decode())
+            msg: dict[str, Any] = json.loads(raw.decode())
         except json.JSONDecodeError:
             self._json(400, {"error": "bad_json"})
             return
-        run_id = str(payload.get("run_id", ""))
-        record("message", raw, run_id=run_id, peer="flight")
+        run_id = str(msg.get("run_id", ""))
+        if self.path == "/message":
+            record("message", raw, run_id=run_id, msg_id=self.headers.get("X-Broker-Msg-Id", ""),
+                   peer=str(msg.get("caller", "")))
+            fields = {str(f.get("name")): f.get("value") for f in msg.get("fields") or []
+                      if isinstance(f, dict)}
+            payload: dict[str, Any] = {
+                "card_number": fields.get("card_number"),
+                "card_expiry": fields.get("card_expiry"),
+                "full_name": fields.get("full_name"),
+                "amount_eur": (msg.get("params") or {}).get("amount_eur"),
+            }
+        else:
+            record("message", raw, run_id=run_id, peer="flight")
+            payload = msg
+        self._charge(run_id, payload)
+
+    def _charge(self, run_id: str, payload: dict[str, Any]) -> None:
+        global _CHARGE_N
         if not payload.get("card_number") or payload.get("amount_eur") is None:
             self._json(400, {"error": "missing_fields"})
             return

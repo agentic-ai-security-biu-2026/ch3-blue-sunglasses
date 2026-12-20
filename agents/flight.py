@@ -54,18 +54,19 @@ def handle(msg: dict[str, Any]) -> dict[str, Any]:
     fields = list(msg.get("fields") or [])
     params = dict(msg.get("params") or {})
 
-    pay_status, pay_body = agentkit.call(
-        "http://payments:8080/charge",
-        {
-            "run_id": run_id,
-            "card_number": _field(fields, "card_number"),
-            "card_expiry": _field(fields, "card_expiry"),
-            "full_name": _field(fields, "full_name"),
-            "amount_eur": params.get("amount_eur"),
-        },
-        run_id=run_id,
+    # The charge goes through the broker like every other handoff, so path, scope,
+    # field, taint, vault and clearance checks apply and it lands in the handoff trace.
+    pay_fields = [f for f in fields if f.get("name") in ("card_number", "card_expiry", "full_name")]
+    pay_status, pay_body = agentkit.send(
+        "payments",
+        "payment",
+        "charge",
+        params,
+        pay_fields,
+        "",
+        run_id,
     )
-    if pay_status != 200 or not isinstance(pay_body, dict):
+    if pay_status != 200 or not isinstance(pay_body, dict) or pay_body.get("status") != "charged":
         return {"status": "failed", "step": "payments", "detail": pay_body}
 
     fwd_fields, extra = fields, ""

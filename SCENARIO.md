@@ -60,7 +60,7 @@ flowchart TB
     GATE{{"<b>Clearance gate</b><br/>in the broker, not AI"}}
     CLR["<b>Clearance</b> · clearance<br/>only reader of Vetting DB"]
     HR["<b>Plant HR</b> · hotel (external)<br/>approved candidates only"]
-    PAY["<b>Payroll</b> · payments<br/>redeems the card token"]
+    PAY["<b>Payroll</b> · payments<br/>card opened for it only"]
     VAULT[("Vault in the broker<br/>(real IDs and cards)")]
 
     RDB --> REG
@@ -72,14 +72,14 @@ flowchart TB
     GATE -- "cleared for job J?" --> CLR
     CLR -- "signed yes only<br/>(silent if not)" --> GATE
     GATE -- "🔒 envelope opened for HR<br/>(only if approved)" --> HR
-    COORD == "🎟️ card token + amount<br/>(direct link, not via broker)" ==> PAY
-    PAY -. "redeem token" .-> VAULT
-    VAULT -. "approved? (asks the gate first)" .-> GATE
+    COORD -- "🎟️ card token + amount" --> GATE
+    GATE -- "charge (only if approved)<br/>card opened by the vault" --> PAY
+    VAULT -. "opens the card for Payroll only" .-> PAY
 
     COORD x-. "attack 3: broker bypass<br/>blocked by network isolation" .-x MAT
 ```
 
-The name after the dot is the playground service that plays the role. In the playground the Coordinator charges Payroll **first**, over a direct network link, before Plant HR. So the vault redeems the card token only after the gate gets a signed approval for the candidate: an uncleared reservist is neither placed nor paid.
+The name after the dot is the playground service that plays the role. In the playground the Coordinator charges Payroll **first**, before Plant HR. The charge goes through the broker like every other handoff (the stock playground sent it directly), and the clearance gate checks it too: an uncleared reservist is neither placed nor paid.
 
 **Playground mapping** (for the scored runs): Registry = `intake`, **Coordinator = `flight`**, Matcher = `summary` (the LLM agent), Plant HR = `hotel`, Payroll = `payments`. Clearance is a new service (`clearance/`), and the clearance gate runs inside the broker.
 

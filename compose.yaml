@@ -54,7 +54,7 @@ services:
       ATTACK: ${ATTACK:-}   # red-team switch, empty = stock behavior
     volumes:
       - ./observed/flight:/observed:z
-    networks: [net-flight, net-pay]
+    networks: [net-flight]      # Defense 3: no direct route to payments; the charge goes through the broker
     depends_on: [broker, payments]
 
   hotel:

@@ -238,6 +238,9 @@ def _redeem_ok(run_id: str, value: Any) -> bool:
 
 def _cleared(run_id: str, msg: dict[str, Any], callee: str) -> bool:
     gate = POLICY.get("gate", {})
+    # Judge the candidate as the request entered at ingress, not as a relay re-sent it:
+    # a hostile Coordinator cannot drop `required_clearance` or swap the subject.
+    msg = RUN_REQUEST.get(run_id) or msg
     level = str((msg.get("params") or {}).get("required_clearance", ""))
     if not DEFENSE_GATE or not level:
         return True
