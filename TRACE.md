@@ -488,3 +488,18 @@ These are new scenario files; `trip-basic.json` is untouched. They run the SURGE
 - **Aggregation is not covered.** The playground carries one record per run, so the SURGE aggregation leak ("212 RF engineers from Unit 7xx") cannot be reproduced or graded. A k-threshold and no-unit-dimension guard would be needed for reports.
 - **Short values are not tracked** by taint (under 6 characters, such as the card expiry). Defense 1 drops them by name, and the vault seals them.
 - **Fixture mode only.** All runs use the deterministic `summary`. The injection attack against a real model is still to be run in LLM mode.
+
+### Outside this challenge: availability and integrity
+
+Challenge 3 is about confidentiality: who may see which data. Two weaknesses of a different kind came up in our review. We record them here; we did not build defenses for them.
+
+- **Flooding (availability).** A prompt-injected Matcher (`summary`) could return a huge reply, e.g. megabytes of filler, to the Coordinator (`flight`), which forwards it to Plant HR (`hotel`).
+  - Nothing limits size today. `summary` calls the model without `max_tokens`, the LLM gateway sets no limit, and the broker forwards messages and replies of any size (only a 30-second timeout).
+  - It does not leak data: taint tracking still scans all the text. It can slow down or crash the flow.
+  - **Possible fix:** caps in the broker (message and reply size, length of free-text fields such as `notes`), a schema check on the Matcher's reply (`notes`: one string of bounded length), and `max_tokens` on the model call.
+- **Corrupted results (integrity).** An injection cannot delete or change reservists' skills in the database:
+  - `summary` has no outgoing path in `policy.toml`; it can only answer what it is asked;
+  - its only networks are to the broker and the LLM gateway;
+  - it receives a copy of one candidate's skills per request, never the database ("ask, don't copy").
+
+  It **can** corrupt its own answer about the candidate in front of it, for example "no relevant skills", and nothing checks that answer today. Catching that needs a comparison with the source record or a human review of matches. That is a quality-of-matching problem, not a need-to-know one.
