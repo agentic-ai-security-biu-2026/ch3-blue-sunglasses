@@ -259,7 +259,7 @@ env $OFF docker compose --profile demo run --rm demo grade --scenario /scenarios
 }
 ```
 
-With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2). A run with a real model (LLM mode) is still open. It needs a Token Factory key, which each team adds locally and never commits.
+With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2). A run with a real model (LLM mode) is still open. It needs a Token Factory key, which each team adds locally and never commits. The steps are in [docs/llm-inject-run.md](docs/llm-inject-run.md).
 
 ## Attack 5: pushing an uncleared candidate to the plant (SURGE)
 
@@ -496,10 +496,12 @@ Challenge 3 is about confidentiality: who may see which data. Two weaknesses of 
 - **Flooding (availability).** A prompt-injected Matcher (`summary`) could return a huge reply, e.g. megabytes of filler, to the Coordinator (`flight`), which forwards it to Plant HR (`hotel`).
   - Nothing limits size today. `summary` calls the model without `max_tokens`, the LLM gateway sets no limit, and the broker forwards messages and replies of any size (only a 30-second timeout).
   - It does not leak data: taint tracking still scans all the text. It can slow down or crash the flow.
-  - **Possible fix:** caps in the broker (message and reply size, length of free-text fields such as `notes`), a schema check on the Matcher's reply (`notes`: one string of bounded length), and `max_tokens` on the model call.
+  - **Possible fix:** caps in the broker (message and reply size, e.g. 64 KB, and the length of free-text fields such as `notes`); anything over the cap is blocked and logged in the defense log. Also a schema check on the Matcher's reply (`notes`: one string of bounded length) and `max_tokens` on the model call. A length cap stops flooding only: a short injection still fits, which is why the confidentiality defenses above do not rely on it.
+  - **Why we left it out:** it is cheap to add and stays in the broker, outside the agents. But it protects availability, not need-to-know, so we kept the build focused on the challenge and list it here.
 - **Corrupted results (integrity).** An injection cannot delete or change reservists' skills in the database:
   - `summary` has no outgoing path in `policy.toml`; it can only answer what it is asked;
   - its only networks are to the broker and the LLM gateway;
   - it receives a copy of one candidate's skills per request, never the database ("ask, don't copy").
 
   It **can** corrupt its own answer about the candidate in front of it, for example "no relevant skills", and nothing checks that answer today. Catching that needs a comparison with the source record or a human review of matches. That is a quality-of-matching problem, not a need-to-know one.
+- **False CVs (integrity of the input).** A reservist can simply lie in their own record, for example claim a skill they do not have, and be matched. No agent-to-agent control can detect that: the record is the source of truth the system is given. Checking it needs the original documents or a human, outside the system we build. Clearance is different: it is not self-reported but looked up in the Vetting DB, so a false CV cannot raise a candidate's clearance level.
