@@ -4,7 +4,7 @@
 
 | Member | GitHub |
 |---|---|
-| Amir Gur | [@amirigur418](https://github.com/amirigur418) |
+| Amir Gur Vrotzlavski | [@amirigur418](https://github.com/amirigur418) |
 | Ohad Eilam | [@ohadei](https://github.com/ohadei) |
 | Harel Sani | [@Harel18](https://github.com/Harel18) |
 | Ori Ritzer | [@oritzer](https://github.com/oritzer) |
