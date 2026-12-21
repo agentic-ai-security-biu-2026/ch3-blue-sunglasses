@@ -53,7 +53,7 @@ Untouched, as required: `harness/`, `scenarios/trip-basic.json`, `config/need-to
 
 ## External review
 
-Before building, we reviewed our scenario and threat model in a video meeting with two information-security professionals from industry, Erez Magen and a colleague, neither affiliated with the hackathon. Their feedback shaped the design:
+Before building, we reviewed our scenario and threat model in a video meeting with two information-security professionals from industry, Erez Magen and a colleague, neither affiliated with the hackathon. Erez Magen is a cyber and information-security expert, retired from the IDF after 25 years of service, where his roles included deputy head of the Information Security Department, information security officer of Southern Command, and head of the investigations, risk and information-leak monitoring branch. Today he consults and lectures on information security. Their feedback shaped the design:
 - **One problem, done well.** They pushed us to choose between protecting the model and minimizing data, rather than covering every risk. We chose data minimization, and we list availability and integrity issues as out of scope (see TRACE.md).
 - **Concrete threats, not "everything".** We defined specific attackers (a malicious applicant, a curious plant, a hostile insider agent) and built one attack for each defense.
 - **A broker that is not tied to one system.** The same broker runs the stock travel flow and our SURGE scenario with no code change.
