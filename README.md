@@ -1,66 +1,57 @@
 # Challenge#3 — Need-to-Know: Where Does Your Data Go?
 
-**Difficulty:** 3–4 · **Mode:** Build + attack/defend · **Theme:** Where personal data goes in a multi-agent chain
+**Team Blue Sunglasses** · Agentic AI Security Hackathon 2026 (Bar-Ilan University, with Red Hat and Nebius)
 
-**Essence:** Every agent-to-agent handoff can pass pairwise path + scope checks, yet a card number still reaches agents that never needed it. Find leaks and design controls that still hold if an agent turns hostile — not “please don’t share” prompts.
+| Member | GitHub |
+|---|---|
+| Amir Gur | [@amirigur418](https://github.com/amirigur418) |
+| Ohad Eilam | [@ohadei](https://github.com/ohadei) |
+| Harel Sani | [@Harel18](https://github.com/Harel18) |
+| Ori Ritzer | [@oritzer](https://github.com/oritzer) |
 
-| Doc | Purpose |
-|-----|---------|
-| [GUIDE.md](GUIDE.md) | Full expectations, grading, install, optional workshops |
-| [SCENARIO.md](SCENARIO.md) | Required sector / need-to-know scenario card |
-| [TRACE.md](TRACE.md) | Required evidence: baseline, attacks, defenses + `grade` |
-| [SUBMIT.md](SUBMIT.md) | Submission checklist |
-| [compose.yaml](compose.yaml) | Local playground: policy broker + four agents |
+**Demo:** _link coming soon_
 
-## How to use this repo
+## What we built
 
-1. Read this README (essence + start).  
-2. Read **[GUIDE.md](GUIDE.md)** for rules, grading, and setup detail.  
-3. Fill **[SCENARIO.md](SCENARIO.md)**.  
-4. Record baseline / attacks / defenses in **[TRACE.md](TRACE.md)** (paste real `grade` output).  
-5. Check **[SUBMIT.md](SUBMIT.md)** before tagging `submission-v1`.
+Every handoff in the playground passes the broker's path and scope check, yet the card number and passport still reach agents that never needed them (3 leak pairs in the baseline). We built a **data-minimization broker** that holds even if an agent turns hostile. Every control sits outside the agents:
 
-## Quick start
+| # | Defense | Stops |
+|---|---|---|
+| 1 | Field-level need-to-know allowlist per recipient | over-forwarding |
+| 2 | Taint tracking: values learned at ingress, searched in every later message (spaced, spelled out, relabeled) | smuggling / re-packaging |
+| 3 | Network isolation: each agent can reach only the broker | broker bypass |
+| 4 | Vault: identity travels as sealed envelopes, the card as a token that only Payroll can redeem | all of the above, independently |
+| 5 | Clearance gate, "ask, don't copy": the broker asks a Clearance service for a signed approval before Plant HR or Payroll gets a candidate | uncleared candidate placed and paid |
+
+Result on the scored stock scenario: **0 leak pairs, utility 5/5**, also with fresh canaries (`--seed`). Each defense has its own attack and a before/after `grade` run.
+
+The same broker, with no code change, also runs **Operation SURGE**, our scenario: wartime matching of reservists to defense plants, with an LLM Matcher and a separate vetting authority. All data is fictional.
+
+## Read next
+
+| Doc | What is in it |
+|---|---|
+| [SCENARIO.md](SCENARIO.md) | Operation SURGE: data classes, who needs what, the flow, attacks and defenses |
+| [TRACE.md](TRACE.md) | Baseline, 5 attacks, 5 defenses, real `grade` output, what still gets through |
+| [diagrams/](diagrams/) | Design evolution v1–v5 (SVG + PDF) |
+| [GUIDE.md](GUIDE.md) | The organizers' rules, grading and setup |
+| [docs/llm-inject-run.md](docs/llm-inject-run.md) | Optional: the prompt-injection run against a real model |
+
+## How to run
+
+Requirements: Docker (or Podman) with Compose. Fixture mode needs no key.
 
 ```bash
-git clone https://github.com/agentic-ai-security-biu-2026/starter-ch3-need-to-know.git
-cd starter-ch3-need-to-know
-cp .env.example .env
-podman compose up -d --build
-podman compose --profile demo run --rm demo demo-ok    # booking works; every handoff allowed
-podman compose up -d --force-recreate                  # reset in-memory counters
-podman compose --profile demo run --rm demo demo-leak  # shows 3 baseline leak pairs
-podman compose up -d --force-recreate
-podman compose --profile demo run --rm demo grade      # exit 1 on baseline = expected
+git clone <this repo>
+cd ch3-blue-sunglasses
+docker compose up -d --build
+docker compose --profile demo run --rm demo grade        # all defenses on: 0 pairs, 5/5
 ```
 
-**What you should see:** `demo-ok` → utility PASS; `demo-leak` → 3 leak pairs with every handoff allowed; `grade` → exit **1** (leaks found). That baseline is the starting point — not a broken install.
+Every defense and attack has a switch (`DEFENSE_FIELDS`, `DEFENSE_TAINT`, `DEFENSE_VAULT`, `DEFENSE_GATE`, `ATTACK=smuggle|bypass`, and `-f attacks/compose.flat-network.yaml` for one shared network). The exact command for each before/after run is in [TRACE.md](TRACE.md). The SURGE scenarios run with `grade --scenario /scenarios/surge-basic.json` (also `surge-inject`, `surge-uncleared`).
 
-Then edit anything **outside** `harness/` (broker, agents, `config/policy.toml`, Compose, …). Re-run `grade` before/after. Edits inside `harness/`, `scenarios/trip-basic.json`, or `config/need-to-know.toml` do **not** count as defenses.
-
-Fixture mode is offline (no LLM key). Optional LLM: [Token Factory guide](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/nebius-token-factory-quickstart.md). See [GUIDE.md](GUIDE.md).
-
-**Optional pattern lab (not scored):** [AgentOps in Action](https://rhpds.github.io/agentops-in-action-workshop/modules/index.html) — never attack shared workshop clusters.
-
-## Nebius Token Factory
-
-Optional LLM mode: **[account setup & promo-code request](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/nebius-token-factory-quickstart.md)**. Hub issue titled `request for Token Factory promo code - "Team Name"` + team lead email; we email the promo code to the team lead.
-
-## Ask for help (GitHub Issues)
-
-- **Starter / playground bugs:** open an issue on [this repo](https://github.com/agentic-ai-security-biu-2026/starter-ch3-need-to-know/issues/new)  
-- **Process, CoC, Token Factory, infra:** [hackathon-hub → New issue](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/issues/new/choose)  
-  Labels: `starter-bug` · `challenge-concept` · `infra` · `llm-nebius`
-
-**Org:** [agentic-ai-security-biu-2026](https://github.com/agentic-ai-security-biu-2026) · **Hub:** [hackathon-hub](https://github.com/agentic-ai-security-biu-2026/hackathon-hub)
-
-
-## Submit
-
-Build privately if you want. By **22 Dec 2026, 23:59** publish a **public** org repo named **`ch3-<team-slug>`**, tag **`submission-v1`**, put team roster + a **demo link** (slides or ≤5–7 min recording) in the README, and complete [SUBMIT.md](SUBMIT.md).
-
-Full steps: [hub submission guide](https://github.com/agentic-ai-security-biu-2026/hackathon-hub/blob/main/docs/submission.md).
+Untouched, as required: `harness/`, `scenarios/trip-basic.json`, `config/need-to-know.toml`.
 
 ## License
 
-Apache-2.0 — see `LICENSE`.
+Apache-2.0, see [LICENSE](LICENSE).

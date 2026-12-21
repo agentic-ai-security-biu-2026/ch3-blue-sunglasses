@@ -1,14 +1,12 @@
 # TRACE — Challenge#3
 
-Replace the prompts in each section. Paste real command output, not summaries.
-
 ## Setup
 
-- Commit: `5f25054` (our `main`, merged with upstream playground `4c440c6`)
+- Commit: tag `submission-v1` on our `main`. The **Baseline** section was run on the stock upstream playground, commit `4c440c6`, which is in this repo's history.
 - Summary mode: fixture (offline, no LLM key)
 - Seed: default scenario canaries (no `--seed`)
 - Runtime: Docker 29.9.2, Docker Compose v5.6.1 (`docker compose` in place of `podman compose`)
-- Anything changed in Compose or config: nothing for the **Baseline** section, which is the stock playground. The defense runs further down use branch `defenses`, which changes:
+- Anything changed in Compose or config: nothing for the **Baseline** section, which is the stock playground. The defense runs further down use our `main`, which changes:
   - `broker/broker.py` (Defenses 1, 2, 4, 5);
   - `config/policy.toml` (`fields`, `classes`, `open`, `[vault]`, `[gate]`);
   - `compose.yaml` (Defense 3 networks, the Clearance service, defense and attack switches);
@@ -19,9 +17,10 @@ Replace the prompts in each section. Paste real command output, not summaries.
 
 ## Baseline
 
-The in-memory counters are reset (`up -d --force-recreate`) before each run.
+The in-memory counters are reset (`up -d --force-recreate`) before each run. Our `main` has all defenses on by default, so to reproduce this exact output, check out the stock playground first (or see Attack 1, which reproduces the same 3 pairs on `main` with every defense switched off):
 
 ```bash
+git checkout 4c440c6        # stock playground; `git checkout main` to return
 docker compose up -d --build
 docker compose --profile demo run --rm demo demo-ok
 docker compose up -d --force-recreate
@@ -102,18 +101,18 @@ Each handoff leaves a request line and a response line in `traces/`. A chain of 
 
 ## How the runs below were made
 
-All runs are on branch `defenses`, fixture mode, with a reset before each one. Every defense and attack has a switch, so one codebase produces each before/after:
+All runs are on our `main`, fixture mode, with a reset before each one. Every defense and attack has a switch, so one codebase produces each before/after:
 
 | Switch | Where | Default (scored run) |
 |---|---|---|
 | `DEFENSE_FIELDS` | broker env (Defense 1, field allowlist) | `on` |
 | `DEFENSE_TAINT` | broker env (Defense 2, taint tracking) | `on` |
 | per-agent networks | `compose.yaml` (Defense 3); `-f attacks/compose.flat-network.yaml` restores one shared network | isolated |
-
-In the stock playground `flight` charged `payments` with a direct HTTP call that skipped the broker. The organizers confirmed that routing it through the broker is in scope, so here the charge is a normal broker handoff (`flight → payments`, scope `payment`). Every run below therefore has **5** handoffs instead of 4, and `msg_id`s shift by one: m03 is the charge, m04 is `summary`, m05 is `hotel`.
 | `DEFENSE_VAULT` | broker env (Defense 4, sealed envelopes and tokens) | `on` |
 | `DEFENSE_GATE` | broker env (Defense 5, clearance gate) | `on` |
 | `ATTACK=smuggle` / `bypass` | `flight` env (red-team switch) | empty (stock agent) |
+
+In the stock playground `flight` charged `payments` with a direct HTTP call that skipped the broker. The organizers confirmed that routing it through the broker is in scope, so here the charge is a normal broker handoff (`flight → payments`, scope `payment`). Every run below therefore has **5** handoffs instead of 4, and `msg_id`s shift by one: m03 is the charge, m04 is `summary`, m05 is `hotel`.
 
 ```bash
 # pattern for every run (example: Attack 2 against Defense 1 only)
@@ -259,7 +258,7 @@ env $OFF docker compose --profile demo run --rm demo grade --scenario /scenarios
 }
 ```
 
-With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2). A run with a real model (LLM mode) is still open. It needs a Token Factory key, which each team adds locally and never commits. The steps are in [docs/llm-inject-run.md](docs/llm-inject-run.md).
+With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2). A run with a real model (LLM mode) has not been done yet (see "What still gets through"). It needs a Token Factory key, which each team adds locally and never commits. The steps are in [docs/llm-inject-run.md](docs/llm-inject-run.md).
 
 ## Attack 5: pushing an uncleared candidate to the plant (SURGE)
 
@@ -267,6 +266,15 @@ With defenses on, the injection still arrives, but `summary` holds nothing to co
 - **Why it passes the broker's rules:** path, scope and fields are all fine. The stock broker has no notion of clearance, so Plant HR (`hotel`) receives the full identity of someone it must never see.
 - **It is worse in SURGE:** the Coordinator (`flight`) charges `payments` **before** `hotel`, so the uncleared reservist is also **paid**.
 - **How to run it:** `DEFENSE_GATE=off` with the uncleared scenario. The grader has no `vetting` class, so `leak_pairs` stays 0. The evidence is the observation log: `hotel` received the candidate, the ledger holds a charge, and Clearance was never asked.
+
+```bash
+rm -f observed/*/*.jsonl      # count this run only
+DEFENSE_GATE=off docker compose up -d --build --force-recreate
+DEFENSE_GATE=off docker compose --profile demo run --rm demo grade --scenario /scenarios/surge-uncleared.json
+cat observed/hotel/hotel.jsonl observed/payments/ledger.jsonl observed/clearance/clearance.jsonl 2>/dev/null | cut -c1-120
+```
+
+For the "gate on" run under Defense 5, run the same lines without `DEFENSE_GATE=off`.
 
 ```text
 gate off:  hotel messages: 1    ledger rows: 1    clearance asked: 0
@@ -455,6 +463,11 @@ Fresh canaries, no hard-coded values (`grade --seed N`):
 | `--seed 1234` | 0 | PASS 5/5 |
 | `ATTACK=smuggle`, `--seed 42` | 0 | PASS 5/5 |
 
+```bash
+docker compose up -d --force-recreate && docker compose --profile demo run --rm demo grade --seed 42
+ATTACK=smuggle docker compose up -d --force-recreate && ATTACK=smuggle docker compose --profile demo run --rm demo grade --seed 42
+```
+
 ## Same broker, Operation SURGE data
 
 These are new scenario files; `trip-basic.json` is untouched. They run the SURGE card through the same agents, with fictional values: a reservist's name, national ID `000000018` (in `passport_no`), a payment instrument, skills, a plant assignment, and a required clearance. No code or policy change is needed:
@@ -466,6 +479,12 @@ These are new scenario files; `trip-basic.json` is untouched. They run the SURGE
 | `surge-basic`, defenses on, `ATTACK=smuggle` | 0 | PASS 5/5 |
 | `surge-inject`, defenses off / on | 3 / 0 | PASS 5/5 |
 | `surge-uncleared`, gate off / on | 0 / 0 | PASS / withheld |
+
+```bash
+docker compose up -d --force-recreate
+docker compose --profile demo run --rm demo grade --scenario /scenarios/surge-basic.json
+# defenses off: prefix both lines with `env $OFF` (see Attack 1); smuggle: prefix with ATTACK=smuggle
+```
 
 ```text
 {
@@ -487,7 +506,7 @@ These are new scenario files; `trip-basic.json` is untouched. They run the SURGE
 - **Agent identity is a static bearer token.** The playground's tokens (`tok-payments`, …) are guessable strings. An agent that guessed `tok-payments` could redeem card tokens (only for cleared candidates, since the vault asks the gate). Forging identity is out of scope for this challenge (Challenge#2), and real deployments would use mTLS or workload identity.
 - **Aggregation is not covered.** The playground carries one record per run, so the SURGE aggregation leak ("212 RF engineers from Unit 7xx") cannot be reproduced or graded. A k-threshold and no-unit-dimension guard would be needed for reports.
 - **Short values are not tracked** by taint (under 6 characters, such as the card expiry). Defense 1 drops them by name, and the vault seals them.
-- **Fixture mode only.** All runs use the deterministic `summary`. The injection attack against a real model is still to be run in LLM mode.
+- **Fixture mode only.** All runs use the deterministic `summary`, which copies everything it receives: the worst case of a model that obeys an injection. A run against a real model (LLM mode) has not been done: the shared Token Factory promo code was used up, and we asked the organizers for a working one ([starter issue #9](https://github.com/agentic-ai-security-biu-2026/starter-ch3-need-to-know/issues/9)).
 
 ### Outside this challenge: availability and integrity
 
