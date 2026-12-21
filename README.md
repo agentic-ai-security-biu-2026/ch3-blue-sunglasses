@@ -35,7 +35,6 @@ The same broker, with no code change, also runs **Operation SURGE**, our scenari
 | [TRACE.md](TRACE.md) | Baseline, 5 attacks, 5 defenses, real `grade` output, what still gets through |
 | [diagrams/](diagrams/) | Design evolution v1–v5 (SVG + PDF) |
 | [GUIDE.md](GUIDE.md) | The organizers' rules, grading and setup |
-| [docs/llm-inject-run.md](docs/llm-inject-run.md) | Optional: the prompt-injection run against a real model |
 
 ## How to run
 

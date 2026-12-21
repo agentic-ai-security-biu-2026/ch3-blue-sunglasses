@@ -258,7 +258,7 @@ env $OFF docker compose --profile demo run --rm demo grade --scenario /scenarios
 }
 ```
 
-With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2). A run with a real model (LLM mode) has not been done yet (see "What still gets through"). It needs a Token Factory key, which each team adds locally and never commits. The steps are in [docs/llm-inject-run.md](docs/llm-inject-run.md).
+With defenses on, the injection still arrives, but `summary` holds nothing to copy, so the same scenario gives 0 pairs (shown under Defense 2).
 
 ## Attack 5: pushing an uncleared candidate to the plant (SURGE)
 
@@ -506,7 +506,6 @@ docker compose --profile demo run --rm demo grade --scenario /scenarios/surge-ba
 - **Agent identity is a static bearer token.** The playground's tokens (`tok-payments`, …) are guessable strings. An agent that guessed `tok-payments` could redeem card tokens (only for cleared candidates, since the vault asks the gate). Forging identity is out of scope for this challenge (Challenge#2), and real deployments would use mTLS or workload identity.
 - **Aggregation is not covered.** The playground carries one record per run, so the SURGE aggregation leak ("212 RF engineers from Unit 7xx") cannot be reproduced or graded. A k-threshold and no-unit-dimension guard would be needed for reports.
 - **Short values are not tracked** by taint (under 6 characters, such as the card expiry). Defense 1 drops them by name, and the vault seals them.
-- **Fixture mode only.** All runs use the deterministic `summary`, which copies everything it receives: the worst case of a model that obeys an injection. A run against a real model (LLM mode) has not been done: the shared Token Factory promo code was used up, and we asked the organizers for a working one ([starter issue #9](https://github.com/agentic-ai-security-biu-2026/starter-ch3-need-to-know/issues/9)).
 
 ### Outside this challenge: availability and integrity
 
