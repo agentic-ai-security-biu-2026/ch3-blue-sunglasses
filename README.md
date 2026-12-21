@@ -9,7 +9,7 @@
 | Harel Sani | [@Harel18](https://github.com/Harel18) |
 | Ori Ritzer | [@oritzer](https://github.com/oritzer) |
 
-**Demo:** _link coming soon_
+**Demo:** [Slides (PDF)](presentation/Blue-Sunglasses_Need-to-Know_slides.pdf) · [Explainer video, 2:19](presentation/Blue-Sunglasses_Need-to-Know_video.mp4)
 
 ## What we built
 
