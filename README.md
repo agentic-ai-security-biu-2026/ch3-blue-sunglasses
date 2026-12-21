@@ -51,6 +51,15 @@ Every defense and attack has a switch (`DEFENSE_FIELDS`, `DEFENSE_TAINT`, `DEFEN
 
 Untouched, as required: `harness/`, `scenarios/trip-basic.json`, `config/need-to-know.toml`.
 
+## External review
+
+Before building, we reviewed our scenario and threat model in a video meeting with two information-security professionals from industry, not affiliated with the hackathon. Their feedback shaped the design:
+- **One problem, done well.** They pushed us to choose between protecting the model and minimizing data, rather than covering every risk. We chose data minimization, and we list availability and integrity issues as out of scope (see TRACE.md).
+- **Concrete threats, not "everything".** We defined specific attackers (a malicious applicant, a curious plant, a hostile insider agent) and built one attack for each defense.
+- **A broker that is not tied to one system.** The same broker runs the stock travel flow and our SURGE scenario with no code change.
+- **Send only what is needed.** Partial data, sealed envelopes and tokens instead of raw values, in line with privacy-by-design principles (GDPR data minimization).
+- **Injection from outside data.** Untrusted text, such as a CV, can carry a prompt injection, which became Attack 4.
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE).
